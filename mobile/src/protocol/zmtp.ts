@@ -1,16 +1,10 @@
 import { Buffer } from 'buffer';
 import TcpSocket from 'react-native-tcp-socket';
+import { MAX_ZMTP_FRAME_BYTES } from './zmtpCore';
+
+export { CLIENT_GREETING, MAX_ZMTP_FRAME_BYTES, zmtpHandshake } from './zmtpCore';
 
 type Socket = ReturnType<typeof TcpSocket.createConnection>;
-
-const CLIENT_GREETING = Buffer.from(
-  'ff00000000000000017f03004e554c4c' +
-    '00000000000000000000000000000000' +
-    '00000000000000000000000000000000' +
-    '00000000000000000000000000000000',
-  'hex'
-);
-const MAX_ZMTP_FRAME_BYTES = 8 * 1024 * 1024;
 
 const readUint64BE = (buf: Buffer) => {
   let val = 0n;
@@ -129,34 +123,3 @@ export class ZmtpSocket {
     return { flags, payload };
   }
 }
-
-const readyPayload = (socketType: string, identity?: Buffer | null) => {
-  const parts: Buffer[] = [];
-  const ready = Buffer.from('READY', 'utf8');
-  parts.push(Buffer.from([ready.length]), ready);
-
-  const socketKey = Buffer.from('Socket-Type', 'utf8');
-  parts.push(Buffer.from([socketKey.length]), socketKey);
-  const st = Buffer.from(socketType, 'utf8');
-  const stLen = Buffer.alloc(4);
-  stLen.writeUInt32BE(st.length, 0);
-  parts.push(stLen, st);
-
-  if (identity) {
-    const idKey = Buffer.from('Identity', 'utf8');
-    parts.push(Buffer.from([idKey.length]), idKey);
-    const idLen = Buffer.alloc(4);
-    idLen.writeUInt32BE(identity.length, 0);
-    parts.push(idLen, identity);
-  }
-
-  return Buffer.concat(parts);
-};
-
-export const zmtpHandshake = async (sock: ZmtpSocket, socketType: 'SUB' | 'DEALER', identity?: Buffer | null) => {
-  sock.write(CLIENT_GREETING);
-  await sock.readBytes(64);
-  const ready = readyPayload(socketType, identity ?? undefined);
-  sock.sendFrame(ready, 0x04);
-  await sock.readFrame();
-};
