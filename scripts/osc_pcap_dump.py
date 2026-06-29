@@ -74,14 +74,17 @@ def parse_pcap_stream(f):
     if len(gh) < 24:
         raise SystemExit("bad pcap: too short")
     magic = gh[:4]
+    timestamp_resolution = 1e6
     if magic == b"\xd4\xc3\xb2\xa1":
         endian = "<"
     elif magic == b"\xa1\xb2\xc3\xd4":
         endian = ">"
     elif magic == b"\x4d\x3c\xb2\xa1":
         endian = "<"
+        timestamp_resolution = 1e9
     elif magic == b"\xa1\xb2\x3c\x4d":
         endian = ">"
+        timestamp_resolution = 1e9
     else:
         raise SystemExit(f"unknown pcap magic {magic!r}")
     linktype = struct.unpack(endian + "I", gh[20:24])[0]
@@ -91,18 +94,45 @@ def parse_pcap_stream(f):
             break
         if len(hdr) < 16:
             break
-        ts_sec, ts_usec, incl_len, _orig_len = struct.unpack(endian + "IIII", hdr)
+        ts_sec, ts_subsec, incl_len, _orig_len = struct.unpack(endian + "IIII", hdr)
         data = f.read(incl_len)
         if len(data) < incl_len:
             break
-        ts = ts_sec + ts_usec / 1e6
+        ts = ts_sec + ts_subsec / timestamp_resolution
         yield ts, data, linktype
+
+
+def _pcapng_option_values(data: bytes, endian: str):
+    offset = 0
+    while offset + 4 <= len(data):
+        code, length = struct.unpack(endian + "HH", data[offset:offset + 4])
+        offset += 4
+        if offset + length > len(data):
+            break
+        value = data[offset:offset + length]
+        offset += length
+        offset += (4 - (length % 4)) % 4
+        if code == 0:
+            break
+        yield code, value
+
+
+def _pcapng_timestamp_scale(option_data: bytes, endian: str) -> float:
+    for code, value in _pcapng_option_values(option_data, endian):
+        if code != 9 or not value:
+            continue
+        resolution = value[0]
+        if resolution & 0x80:
+            return 2 ** -(resolution & 0x7F)
+        return 10 ** -resolution
+    return 1e-6
 
 
 def parse_pcapng_stream(f):
     endian = "<"
     seq_ts = 0
     linktypes = []
+    timestamp_scales = []
     while True:
         hdr = f.read(8)
         if not hdr:
@@ -123,6 +153,8 @@ def parse_pcapng_stream(f):
                 endian = "<"
             elif bom == b"\x1a\x2b\x3c\x4d":
                 endian = ">"
+            linktypes = []
+            timestamp_scales = []
             continue
 
         if endian == "<":
@@ -144,7 +176,9 @@ def parse_pcapng_stream(f):
             )
             pkt = body[20:20 + cap_len]
             linktype = linktypes[if_id] if if_id < len(linktypes) else None
-            yield seq_ts, pkt, linktype
+            scale = timestamp_scales[if_id] if if_id < len(timestamp_scales) else 1e-6
+            ts = ((ts_high << 32) | ts_low) * scale
+            yield ts, pkt, linktype
             seq_ts += 1
         elif block_type == PCAPNG_BLOCK_SPB:
             if len(body) < 4:
@@ -160,6 +194,7 @@ def parse_pcapng_stream(f):
                 continue
             linktype = struct.unpack(endian + "H", body[:2])[0]
             linktypes.append(linktype)
+            timestamp_scales.append(_pcapng_timestamp_scale(body[8:-4], endian))
         else:
             continue
 
@@ -347,6 +382,10 @@ def decode_osc(msg):
             vals.append(msg[idx:idx+blen])
             idx += blen
             idx += (4 - (idx % 4)) % 4
+        elif ch == "T":
+            vals.append(True)
+        elif ch == "F":
+            vals.append(False)
         else:
             vals.append(("?", ch))
             idx += 4

@@ -10,6 +10,7 @@ const CLIENT_GREETING = Buffer.from(
     '00000000000000000000000000000000',
   'hex'
 );
+const MAX_ZMTP_FRAME_BYTES = 8 * 1024 * 1024;
 
 const readUint64BE = (buf: Buffer) => {
   let val = 0n;
@@ -100,6 +101,9 @@ export class ZmtpSocket {
   }
 
   sendFrame(payload: Buffer, flags = 0x00) {
+    if (payload.length > MAX_ZMTP_FRAME_BYTES) {
+      throw new Error('ZMTP frame payload is too large');
+    }
     if (payload.length < 256) {
       this.write(Buffer.concat([Buffer.from([flags, payload.length]), payload]));
     } else {
@@ -117,6 +121,9 @@ export class ZmtpSocket {
     } else {
       const lenBuf = await this.readBytes(1);
       size = lenBuf[0];
+    }
+    if (size > MAX_ZMTP_FRAME_BYTES) {
+      throw new Error('ZMTP frame payload is too large');
     }
     const payload = await this.readBytes(size);
     return { flags, payload };

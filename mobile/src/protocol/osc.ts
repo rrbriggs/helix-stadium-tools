@@ -10,6 +10,9 @@ export const buildOsc = (address: string, typetags: string, args: Array<any>) =>
   if (!address.startsWith('/')) {
     throw new Error('OSC address must start with /');
   }
+  if (args.length !== typetags.length) {
+    throw new Error('OSC typetag count must match argument count');
+  }
   const addr = pad4(Buffer.from(`${address}\0`, 'utf8'));
   const tt = pad4(Buffer.from(`,${typetags}\0`, 'utf8'));
 

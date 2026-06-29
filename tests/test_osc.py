@@ -24,6 +24,14 @@ class TestOsc(unittest.TestCase):
         with self.assertRaises(ValueError):
             build_osc("/Foo", "x", [1])
 
+    def test_build_osc_rejects_missing_args(self):
+        with self.assertRaises(ValueError):
+            build_osc("/Foo", "ii", [1])
+
+    def test_build_osc_rejects_extra_args(self):
+        with self.assertRaises(ValueError):
+            build_osc("/Foo", "i", [1, 2])
+
     def test_build_osc_rejects_non_bytes_blob(self):
         with self.assertRaises(ValueError):
             build_osc("/Foo", "b", ["not-bytes"])

@@ -557,13 +557,18 @@ def apply_action(session, cmd_id: int, action: dict) -> int:
             )
         if model_id is None:
             raise SystemExit("insert_block requires model_id or model")
+        clear = action.get("clear", False)
+        if isinstance(clear, str):
+            clear = parse_bool(clear)
+        else:
+            clear = bool(clear)
         session.insert_block(
             int(action.get("path", 0)),
             int(action["block"]),
             int(model_id),
             int(action.get("slot", 0)),
             auto_cab=auto_cab,
-            clear=bool(action.get("clear", False)),
+            clear=clear,
             clear_blocks=clear_blocks,
             wait_status=True,
         )

@@ -1,6 +1,13 @@
 import unittest
 
-from helix.zmtp import ZMTPStream, recv_exact, zmtp_handshake, zmtp_ready_payload
+from helix.zmtp import (
+    CLIENT_GREETING,
+    MAX_ZMTP_FRAME_BYTES,
+    ZMTPStream,
+    recv_exact,
+    zmtp_handshake,
+    zmtp_ready_payload,
+)
 
 
 class FakeSocket:
@@ -44,7 +51,12 @@ class NoReadyStream:
 
 class ReadyStream(NoReadyStream):
     def recv_frame(self):
-        return 0x00, b"READY"
+        return 0x04, zmtp_ready_payload("DEALER", identity=None)
+
+
+class ErrorStream(NoReadyStream):
+    def recv_frame(self):
+        return 0x04, b"\x05ERROR"
 
 
 class TestZmtp(unittest.TestCase):
@@ -63,6 +75,12 @@ class TestZmtp(unittest.TestCase):
         size = int.from_bytes(sock.data[1:9], "big")
         self.assertEqual(size, 300)
         self.assertEqual(sock.data[9:], payload)
+
+    def test_send_frame_rejects_oversized_payload(self):
+        sock = FakeSocket()
+        stream = ZMTPStream(sock)
+        with self.assertRaises(ValueError):
+            stream.send_frame(b"a" * (MAX_ZMTP_FRAME_BYTES + 1))
 
     def test_ready_payload_contains_socket_type(self):
         payload = zmtp_ready_payload("DEALER", identity=b"")
@@ -104,6 +122,13 @@ class TestZmtp(unittest.TestCase):
         self.assertEqual(flags, 0x02)
         self.assertEqual(received, payload)
 
+    def test_recv_frame_rejects_oversized_declared_payload(self):
+        frame = bytes([0x02]) + (MAX_ZMTP_FRAME_BYTES + 1).to_bytes(8, "big")
+        sock = FakeRecvSocket([frame])
+        stream = ZMTPStream(sock)
+        with self.assertRaises(ConnectionError):
+            stream.recv_frame()
+
     def test_recv_frame_short_payload_split(self):
         frame = b"\x00\x05hello"
         sock = FakeRecvSocket([frame[:3], frame[3:]])
@@ -135,14 +160,28 @@ class TestZmtp(unittest.TestCase):
             recv_exact(sock, 1)
 
     def test_handshake_requires_ready(self):
-        greeting = b"x" * 64
+        greeting = CLIENT_GREETING
         sock = FakeRecvSocket([greeting])
         stream = NoReadyStream(sock)
         with self.assertRaises(ConnectionError):
             zmtp_handshake(stream, "DEALER", identity=b"")
 
-    def test_handshake_succeeds_with_ready(self):
+    def test_handshake_rejects_invalid_greeting(self):
         greeting = b"x" * 64
+        sock = FakeRecvSocket([greeting])
+        stream = ReadyStream(sock)
+        with self.assertRaises(ConnectionError):
+            zmtp_handshake(stream, "DEALER", identity=b"")
+
+    def test_handshake_rejects_non_ready_command(self):
+        greeting = CLIENT_GREETING
+        sock = FakeRecvSocket([greeting])
+        stream = ErrorStream(sock)
+        with self.assertRaises(ConnectionError):
+            zmtp_handshake(stream, "DEALER", identity=b"")
+
+    def test_handshake_succeeds_with_ready(self):
+        greeting = CLIENT_GREETING
         sock = FakeRecvSocket([greeting])
         stream = ReadyStream(sock)
         zmtp_handshake(stream, "DEALER", identity=b"")

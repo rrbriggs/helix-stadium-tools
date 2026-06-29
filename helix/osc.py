@@ -9,10 +9,13 @@ def pad4(data: bytes) -> bytes:
 def build_osc(address: str, typetags: str, args):
     if not address.startswith("/"):
         raise ValueError("OSC address must start with '/'")
+    args = list(args)
+    if len(args) != len(typetags):
+        raise ValueError("OSC typetag count must match argument count")
     addr = pad4(address.encode() + b"\x00")
     tt = pad4(("," + typetags).encode() + b"\x00")
     payload = b""
-    for t, a in zip(typetags, args, strict=False):
+    for t, a in zip(typetags, args, strict=True):
         if t == "i":
             payload += struct.pack(">i", int(a))
         elif t == "h":

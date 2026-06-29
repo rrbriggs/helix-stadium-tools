@@ -81,6 +81,11 @@ class TestDecodeOsc(unittest.TestCase):
         _addr, _tt, vals = opd.decode_osc(msg)
         self.assertIsNone(vals[0])
 
+    def test_boolean_typetags_do_not_consume_payload(self):
+        msg = build_osc("/Bool", "iTFi", [1, True, False, 2])
+        _addr, _tt, vals = opd.decode_osc(msg)
+        self.assertEqual(vals, [1, True, False, 2])
+
 
 class TestZmtpFrames(unittest.TestCase):
     def test_greeting_detection(self):
@@ -225,6 +230,11 @@ class TestSmallHelpers(unittest.TestCase):
 
 
 class TestParsePcapEndToEnd(unittest.TestCase):
+    @staticmethod
+    def pcapng_block(block_type: int, body: bytes, endian: str = "<") -> bytes:
+        block_len = 12 + len(body)
+        return struct.pack(endian + "II", block_type, block_len) + body + struct.pack(endian + "I", block_len)
+
     def test_classic_pcap_round_trip(self):
         msg = build_osc("/PresetName", "s", ["Verse A"])
         pkt = TestEthIpTcp.make_packet(header_2001(msg), dport=2001)
@@ -245,6 +255,79 @@ class TestParsePcapEndToEnd(unittest.TestCase):
         addr, _tt, vals = opd.decode_osc(body)
         self.assertEqual(addr, "/PresetName")
         self.assertEqual(vals[0], "Verse A")
+
+    def test_classic_nanosecond_pcap_timestamp(self):
+        pkt = TestEthIpTcp.make_packet(b"DATA", dport=2001)
+        global_hdr = struct.pack("<IHHiIII", 0xA1B23C4D, 2, 4, 0, 0, 65535, 1)
+        rec_hdr = struct.pack("<IIII", 1700000000, 123456789, len(pkt), len(pkt))
+        path = Path(tempfile.mkdtemp()) / "cap-ns.pcap"
+        path.write_bytes(global_hdr + rec_hdr + pkt)
+
+        records = list(opd.parse_pcap(str(path)))
+        self.assertEqual(len(records), 1)
+        ts, _data, _linktype = records[0]
+        self.assertAlmostEqual(ts, 1700000000.1234567, places=6)
+
+    def test_pcapng_enhanced_packet_timestamp(self):
+        pkt = TestEthIpTcp.make_packet(b"DATA", dport=2001)
+        timestamp = 1700000000123456
+        shb_body = struct.pack("<IHHq", 0x1A2B3C4D, 1, 0, -1)
+        idb_body = struct.pack("<HHI", 1, 0, 65535)
+        epb_body = (
+            struct.pack(
+                "<IIIII",
+                0,
+                timestamp >> 32,
+                timestamp & 0xFFFFFFFF,
+                len(pkt),
+                len(pkt),
+            )
+            + pkt
+            + (b"\x00" * ((4 - (len(pkt) % 4)) % 4))
+        )
+        path = Path(tempfile.mkdtemp()) / "cap.pcapng"
+        path.write_bytes(
+            self.pcapng_block(opd.PCAPNG_BLOCK_SHB, shb_body)
+            + self.pcapng_block(opd.PCAPNG_BLOCK_IDB, idb_body)
+            + self.pcapng_block(opd.PCAPNG_BLOCK_EPB, epb_body)
+        )
+
+        records = list(opd.parse_pcap(str(path)))
+        self.assertEqual(len(records), 1)
+        ts, data, linktype = records[0]
+        self.assertAlmostEqual(ts, timestamp / 1e6, places=6)
+        self.assertEqual(data, pkt)
+        self.assertEqual(linktype, 1)
+
+    def test_pcapng_timestamp_resolution_option(self):
+        pkt = TestEthIpTcp.make_packet(b"DATA", dport=2001)
+        timestamp = 1700000000123456789
+        shb_body = struct.pack("<IHHq", 0x1A2B3C4D, 1, 0, -1)
+        idb_options = struct.pack("<HH", 9, 1) + b"\x09" + b"\x00" * 3 + struct.pack("<HH", 0, 0)
+        idb_body = struct.pack("<HHI", 1, 0, 65535) + idb_options
+        epb_body = (
+            struct.pack(
+                "<IIIII",
+                0,
+                timestamp >> 32,
+                timestamp & 0xFFFFFFFF,
+                len(pkt),
+                len(pkt),
+            )
+            + pkt
+            + (b"\x00" * ((4 - (len(pkt) % 4)) % 4))
+        )
+        path = Path(tempfile.mkdtemp()) / "cap-ns.pcapng"
+        path.write_bytes(
+            self.pcapng_block(opd.PCAPNG_BLOCK_SHB, shb_body)
+            + self.pcapng_block(opd.PCAPNG_BLOCK_IDB, idb_body)
+            + self.pcapng_block(opd.PCAPNG_BLOCK_EPB, epb_body)
+        )
+
+        records = list(opd.parse_pcap(str(path)))
+        self.assertEqual(len(records), 1)
+        ts, _data, _linktype = records[0]
+        self.assertAlmostEqual(ts, timestamp / 1e9, places=6)
 
     def test_empty_file_yields_nothing(self):
         path = Path(tempfile.mkdtemp()) / "empty.pcap"
