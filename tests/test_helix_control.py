@@ -297,6 +297,10 @@ class TestApplyAction(unittest.TestCase):
         hc.apply_action(self.s, 1, {"op": "insert_block", "block": 2, "model_id": 99})
         self.assertEqual(self.s.calls[0][0], "insert_block")
 
+    def test_insert_block_parses_string_clear_false(self):
+        hc.apply_action(self.s, 1, {"op": "insert_block", "block": 2, "model_id": 99, "clear": "false"})
+        self.assertIs(self.s.calls[0][2]["clear"], False)
+
     def test_osc_passthrough(self):
         hc.apply_action(self.s, 1, {"op": "osc", "address": "/X", "typetags": "i", "args": [1]})
         self.assertEqual(self.s.calls[0], ("send", ("/X", "i", [1]), {}))

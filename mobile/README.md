@@ -53,6 +53,38 @@ Start the Expo dev server:
 npx expo start --dev-client
 ```
 
+## Test on a physical iPhone
+
+The app requires a native iOS build because it uses native networking APIs;
+it will not run in Expo Go.
+
+From a Mac with Xcode installed:
+
+```bash
+cd mobile
+npm install
+npm run ios
+```
+
+If signing fails, open the generated Xcode workspace:
+
+```bash
+open ios/*.xcworkspace
+```
+
+In Xcode, select the app target, choose your Apple ID team under
+**Signing & Capabilities**, plug in the iPhone, and run the app on that
+device. If the app opens but does not connect to the dev server, start Metro:
+
+```bash
+npx expo start --dev-client
+```
+
+For live device testing, put the iPhone, Mac, and Helix Stadium on the same
+Wi-Fi network, enable Remote Access on the Helix Stadium, and connect using
+either the Bonjour name (`p35x1.local`) or the device IP address. Use a spare
+preset or setlist slot while testing.
+
 ## Sideload builds
 
 Prebuilt sideload artefacts are published on the project

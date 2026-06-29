@@ -18,6 +18,8 @@ coverage.xml
 .codex-artifacts/
 .claude/
 .playwright-mcp/
+.agents/
+skills-lock.json
 
 # Local working files
 /*.png

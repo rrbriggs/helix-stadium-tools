@@ -129,7 +129,7 @@ export const ParamSlider: React.FC<ParamSliderProps> = React.memo(({
     })();
     setEditText(type === 'i' ? Math.round(display).toString() : display.toFixed(1));
     setEditing(true);
-  }, [displayMin, displayMax, isOptionList, max, min, numericValue, range, type]);
+  }, [displayMin, displayMax, isOptionList, min, numericValue, range, type]);
 
   const panResponder = useRef(
     PanResponder.create({

@@ -62,6 +62,11 @@ There is no build system. Use Python scripts directly.
 - Use short, descriptive commit messages (e.g., `docs: add protocol details`).
 - PRs should include a brief summary, affected files, and any commands run for verification.
 
+## Local Agent Notes
+
+- Use `FUTURE_IMPROVEMENTS.local.md` for local-only follow-up notes intended for future agent work.
+- Keep that file untracked; it is excluded through `.git/info/exclude` and should not be committed.
+
 ## Security & Configuration Tips
 
 - Ensure the Helix Stadium is on the same network as your machine.

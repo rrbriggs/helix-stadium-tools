@@ -203,6 +203,8 @@ export default function App() {
   const syncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const flowSyncInFlightRef = useRef(false);
   const scheduledSyncOptionsRef = useRef<{ full: boolean; silent: boolean }>({ full: true, silent: false });
+  const handleSyncRef = useRef<(silent?: boolean) => Promise<boolean>>(async () => false);
+  const handleFullSyncRef = useRef<(silent?: boolean) => Promise<void>>(async () => undefined);
   // Tracks param values edited locally within the last ~1.5s so a sync that
   // races the device acknowledgement does not snap UI back to the stale
   // device-side value. Keyed by `path|blockId|paramKey`.
@@ -539,16 +541,16 @@ export default function App() {
         .filter((contentId): contentId is number => typeof contentId === 'number'),
     [filteredSetlistAddItems]
   );
-  const isPresetActive = (item: HelixContentRef) => {
+  const isPresetActive = useCallback((item: HelixContentRef) => {
     const itemId = typeof item.cid_ === 'number' ? item.cid_ : null;
     if (itemId === null) return false;
     if (itemId === activePresetContentId) return true;
     if (typeof activePresetRef?.rcid === 'number' && activePresetRef.rcid === itemId) return true;
     return false;
-  };
+  }, [activePresetContentId, activePresetRef]);
   const activePresetIndexInList = useMemo(
     () => presetItems.findIndex((item) => isPresetActive(item)),
-    [activePresetContentId, activePresetRef, presetItems]
+    [isPresetActive, presetItems]
   );
   const performancePresetWindow = useMemo(() => {
     const windowSize = 8;
@@ -2331,7 +2333,10 @@ export default function App() {
     }
   };
 
-  const scheduleSync = (delayMs = 350, options: { full?: boolean; silent?: boolean } = {}) => {
+  handleSyncRef.current = handleSync;
+  handleFullSyncRef.current = handleFullSync;
+
+  const scheduleSync = useCallback((delayMs = 350, options: { full?: boolean; silent?: boolean } = {}) => {
     if (syncTimerRef.current) {
       clearTimeout(syncTimerRef.current);
     }
@@ -2343,12 +2348,12 @@ export default function App() {
       syncTimerRef.current = null;
       const scheduled = scheduledSyncOptionsRef.current;
       if (scheduled.full) {
-        void handleFullSync(scheduled.silent);
+        void handleFullSyncRef.current(scheduled.silent);
       } else {
-        void handleSync(scheduled.silent);
+        void handleSyncRef.current(scheduled.silent);
       }
     }, delayMs);
-  };
+  }, []);
 
   useEffect(() => {
     if (!connected || !autoSyncEnabled) return;
@@ -2356,7 +2361,7 @@ export default function App() {
       scheduleSync(0, { full: false, silent: true });
     }, AUTO_SYNC_INTERVAL_MS);
     return () => clearInterval(interval);
-  }, [autoSyncEnabled, connected]);
+  }, [autoSyncEnabled, connected, scheduleSync]);
 
   /* ── Render helpers ─────────────────────────────────────────────── */
 
